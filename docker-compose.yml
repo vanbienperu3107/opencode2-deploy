@@ -26,7 +26,7 @@ services:
     # Built from this repository's Dockerfile so the agent keeps its CLI
     # tooling; OPENCODE_IMAGE is the single pinned upstream release that
     # the auto-update workflow rewrites.
-    image: opencode2-tools:2.4.4
+    image: opencode2-tools:2.4.4-p1.1
     build:
       context: .
       dockerfile: Dockerfile
@@ -52,16 +52,12 @@ services:
     volumes:
       - opencode2_workspace:/workspace/projects
       - opencode2_state:/root
-    configs:
-      - source: opencode-config
-        target: /etc/opencode/opencode.jsonc
-        mode: 0444
-      - source: hindsight-ca
-        target: /etc/opencode/hindsight-ca.crt
-        mode: 0444
-      - source: hindsight-agent
-        target: /etc/opencode/hindsight-agent.md
-        mode: 0444
+      - ./etc-opencode:/etc/opencode:ro
+    # Phase 5: a read-only DIRECTORY bind replaces four Compose `configs:` entries.
+    # Compose materializes `configs:` with a `file:` source as single-file bind mounts,
+    # which pin the host inode; any in-place rewrite (sed -i, python write) replaces the
+    # inode and the container keeps serving stale content with no error. A directory
+    # mount resolves each lookup at access time, so host edits apply on restart.
     cap_drop:
       - ALL
     security_opt:
@@ -80,13 +76,6 @@ volumes:
   opencode2_state:
   opencode2_tailscale_state:
 
-configs:
-  opencode-config:
-    file: ./opencode.jsonc
-  hindsight-ca:
-    file: ./hindsight-ca.crt
-  hindsight-agent:
-    file: ./hindsight-agent.md
 
 
 networks:
