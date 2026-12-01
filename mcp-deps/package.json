@@ -1,0 +1,10 @@
+{
+  "name": "opencode2-mcp-deps",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pinned MCP server packages baked into the opencode2-tools image so container startup never downloads from the npm registry.",
+  "dependencies": {
+    "@modelcontextprotocol/server-sequential-thinking": "2.2.0",
+    "mcp-remote": "0.17.2"
+  }
+}

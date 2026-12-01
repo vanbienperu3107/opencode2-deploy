@@ -1,0 +1,84 @@
+name: Staging verification (vpn4)
+
+# Builds the candidate image on the real deploy host and proves it is
+# self-sufficient, before anyone is asked to approve a production deploy.
+#
+# It runs on vpn4 because that is where the private base image is reachable and
+# where the image will actually run. It never touches the production container,
+# the production volumes or the reverse proxy: every container and volume it
+# creates is throwaway and removed again.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Exact commit SHA of this repository to verify
+        required: true
+  workflow_call:
+    inputs:
+      ref:
+        description: Exact commit SHA of this repository to verify
+        required: true
+        type: string
+
+concurrency:
+  group: deploy-vpn4-host
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate requested commit
+        run: |
+          set -euo pipefail
+          printf '%s' "${{ inputs.ref }}" | grep -Eq '^[0-9a-f]{40}$' \
+            || { echo "::error::ref must be a full 40-character commit SHA"; exit 1; }
+
+      - name: Build and verify the candidate image on vpn4
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST_VPN4 }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ secrets.SSH_PORT || '22' }}
+          envs: REF
+          script_stop: true
+          command_timeout: 20m
+          script: |
+            set -euo pipefail
+            if [ "$(id -u)" -ne 0 ]; then SUDO="sudo -E"; else SUDO=""; fi
+
+            # A separate checkout, so verifying a candidate cannot disturb the
+            # deployed tree at /opt/opencode2.
+            STAGE=/opt/opencode2-staging
+            if [ ! -d "$STAGE/.git" ]; then
+              $SUDO git clone -q https://github.com/vanbienperu3107/opencode2-deploy.git "$STAGE"
+            fi
+            $SUDO git config --global --add safe.directory "$STAGE" || true
+            cd "$STAGE"
+            $SUDO git fetch -q origin
+            $SUDO git checkout --detach -q "$REF"
+            test "$($SUDO git rev-parse HEAD)" = "$REF"
+
+            TAG="$(grep -oE 'image: opencode2-tools:\S+' docker-compose.yml | cut -d: -f3-)"
+            echo "candidate tag: $TAG"
+
+            # Disk on this host is tight, so make room before building and
+            # drop the candidate image again at the end.
+            $SUDO docker image prune -f >/dev/null || true
+            df -h / | tail -n 1
+
+            $SUDO bash scripts/build-image.sh "$TAG"
+            $SUDO bash tests/mcp-smoke.sh "opencode2-tools:$TAG"
+            $SUDO bash tests/persistence.sh "opencode2-tools:$TAG"
+
+            $SUDO docker image inspect "opencode2-tools:$TAG" \
+              --format 'verified {{.Id}} ({{len .RootFS.Layers}} layers)'
+          # The candidate stays in the local image store: the production deploy
+          # reuses it rather than rebuilding, and it is the rollback target.
+        env:
+          REF: ${{ inputs.ref }}

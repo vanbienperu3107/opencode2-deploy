@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 from typing import NoReturn
@@ -38,9 +39,19 @@ def fail(message: str) -> NoReturn:
     raise SystemExit(1)
 
 
+# The deployed configuration is .jsonc and uses line comments to record why
+# each MCP server is wired the way it is. json.loads rejects those, so strip
+# them before parsing rather than forbidding the comments.
+LINE_COMMENT = re.compile(r'^\s*//.*$', re.MULTILINE)
+
+
+def strip_comments(text: str) -> str:
+    return LINE_COMMENT.sub("", text)
+
+
 def load_config(config_path: Path) -> dict[str, object]:
     try:
-        config = json.loads(config_path.read_text(encoding="utf-8"))
+        config = json.loads(strip_comments(config_path.read_text(encoding="utf-8")))
     except (OSError, json.JSONDecodeError) as error:
         fail(f"cannot parse {config_path}: {error}")
 
