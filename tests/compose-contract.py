@@ -65,7 +65,7 @@ def validate(compose: dict[str, object]) -> None:
     # The application runs an image built from this repository so the agent
     # keeps its CLI tooling. Both the derived tag and the upstream base it is
     # built from must stay pinned to an exact version.
-    if not re.fullmatch(r"opencode2-tools:([0-9]+\.[0-9]+\.[0-9]+)", str(app.get("image", ""))):
+    if not re.fullmatch(r"opencode2-tools:([0-9]+\.[0-9]+\.[0-9]+)(-[0-9A-Za-z.]+)?", str(app.get("image", ""))):
         fail("application image must be pinned")
     build = app.get("build")
     if not isinstance(build, dict):
@@ -78,7 +78,8 @@ def validate(compose: dict[str, object]) -> None:
     upstream = str(build_args.get("OPENCODE_IMAGE", ""))
     if not re.fullmatch(r"ghcr\.io/anomalyco/opencode:[0-9]+\.[0-9]+\.[0-9]+", upstream):
         fail("application upstream base image must be pinned")
-    if upstream.rsplit(":", maxsplit=1)[1] != str(app.get("image", "")).rsplit(":", maxsplit=1)[1]:
+    deployed_tag = str(app.get("image", "")).rsplit(":", maxsplit=1)[1]
+    if deployed_tag.split("-", maxsplit=1)[0] != upstream.rsplit(":", maxsplit=1)[1]:
         fail("derived image tag must track the pinned upstream version")
     if app.get("network_mode") not in ("service:ts-opencode2", "service:opencode2-ts-opencode2"):
         fail("application must share only the sidecar network namespace")
@@ -86,8 +87,15 @@ def validate(compose: dict[str, object]) -> None:
         fail("application must not receive ports, devices, capabilities, privileged mode, or a separate network")
 
     app_volumes = app.get("volumes")
-    if isinstance(app_volumes, list) and any(isinstance(volume, dict) and volume.get("type") == "bind" for volume in app_volumes):
-        fail("application must not receive host bind mounts")
+    CONFIG_BIND = "/etc/opencode"
+    if isinstance(app_volumes, list):
+        for volume in app_volumes:
+            if not isinstance(volume, dict) or volume.get("type") != "bind":
+                continue
+            if str(volume.get("target")) != CONFIG_BIND:
+                fail(f"application must not receive host bind mounts other than {CONFIG_BIND}")
+            if volume.get("read_only") is not True:
+                fail(f"the {CONFIG_BIND} bind mount must be read-only")
     if not has_volume(app, "opencode2_workspace", "/workspace/projects") or not has_volume(app, "opencode2_state", "/root"):
         fail("application persistent named volumes are incomplete")
     if not has_volume(sidecar, "opencode2_tailscale_state", "/var/lib/tailscale"):
@@ -116,15 +124,22 @@ def validate(compose: dict[str, object]) -> None:
     if not isinstance(edge, dict) or "opencode2" not in (edge.get("aliases") or []):
         fail("sidecar must expose the opencode2 alias on edge for the Caddy upstream")
 
-    configs = app.get("configs")
-    if not isinstance(configs, list) or not any(
-        isinstance(config, dict)
-        and config.get("source") == "opencode-config"
-        and config.get("target") == "/etc/opencode/opencode.jsonc"
-        and file_mode(config.get("mode")) == 0o444
-        for config in configs
+    # The agent configuration arrives as a read-only bind of the whole
+    # etc-opencode directory. Compose renders a `configs:` entry with a `file:`
+    # source as a single-file bind, which pins the host inode: rewriting the
+    # file in place replaces the inode and the container silently keeps serving
+    # the old content. A directory mount resolves each lookup at access time.
+    mounts = app.get("volumes")
+    if not isinstance(mounts, list) or not any(
+        isinstance(mount, dict)
+        and mount.get("type") == "bind"
+        and str(mount.get("target")) == "/etc/opencode"
+        and mount.get("read_only") is True
+        for mount in mounts
     ):
-        fail("application must receive the readonly OpenCode config")
+        fail("application must receive /etc/opencode as a read-only bind mount")
+    if app.get("configs") or compose.get("configs"):
+        fail("application must not use single-file configs for /etc/opencode")
     security_options = app.get("security_opt")
     if not isinstance(security_options, list) or app.get("cap_drop") != ["ALL"] or "no-new-privileges:true" not in security_options:
         fail("application hardening controls are incomplete")

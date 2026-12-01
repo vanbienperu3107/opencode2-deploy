@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 import importlib.util
 import os
 import subprocess
@@ -23,7 +24,7 @@ COMPOSE = REPOSITORY / "docker-compose.yml"
 COMPOSE_CONTRACT = REPOSITORY / "tests" / "compose-contract.sh"
 COMPOSE_VALIDATOR = REPOSITORY / "tests" / "compose-contract.py"
 COMPOSE_CI_ENV = REPOSITORY / "tests" / "compose-ci.env"
-CONFIG = REPOSITORY / "opencode.jsonc"
+CONFIG = REPOSITORY / "etc-opencode" / "opencode.jsonc"
 CHECKOUT_SHA = "11bd71901bbe5b1630ceea73d27597364c9af683"
 
 
@@ -492,8 +493,8 @@ class RuntimeComposeContractTests(unittest.TestCase):
                     "volumes": [
                         {"type": "volume", "source": "opencode2_workspace", "target": "/workspace/projects"},
                         {"type": "volume", "source": "opencode2_state", "target": "/root"},
+                        {"type": "bind", "source": "/repo/etc-opencode", "target": "/etc/opencode", "read_only": True},
                     ],
-                    "configs": [{"source": "opencode-config", "target": "/etc/opencode/opencode.jsonc", "mode": 292}],
                     "cap_drop": ["ALL"],
                     "security_opt": ["no-new-privileges:true"],
                     "healthcheck": {"test": ["CMD-SHELL", "wget -q -O /dev/null --header \"Authorization: Basic $$TOKEN\" http://127.0.0.1:4096/api/info"]},
@@ -517,21 +518,42 @@ class RuntimeComposeContractTests(unittest.TestCase):
         result = self.validate_rendered_compose(compose)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_accepts_compose_rendered_octal_string_config_mode(self) -> None:
-        # docker compose config --format json renders configs[].mode as "0444".
-        compose = self.valid_rendered_compose()
-        compose["services"]["opencode2"]["configs"][0]["mode"] = "0444"  # type: ignore[index]
-        result = self.validate_rendered_compose(compose)
-        self.assertEqual(result.returncode, 0, result.stderr)
-
-    def test_rejects_writable_config_mode_in_either_rendering(self) -> None:
-        for mode in ("0644", 0o644, "0666", "not-octal", None):
-            with self.subTest(mode=mode):
+    def test_rejects_writable_config_bind_mount(self) -> None:
+        for read_only in (False, None):
+            with self.subTest(read_only=read_only):
                 compose = self.valid_rendered_compose()
-                compose["services"]["opencode2"]["configs"][0]["mode"] = mode  # type: ignore[index]
+                app = compose["services"]["opencode2"]  # type: ignore[index]
+                for mount in app["volumes"]:  # type: ignore[index]
+                    if mount.get("target") == "/etc/opencode":
+                        if read_only is None:
+                            mount.pop("read_only", None)
+                        else:
+                            mount["read_only"] = read_only
                 result = self.validate_rendered_compose(compose)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("readonly OpenCode config", result.stderr)
+                self.assertIn("must be read-only", result.stderr)
+
+    def test_rejects_additional_host_bind_mounts(self) -> None:
+        # The config bind is an exemption from the no-host-paths rule, so an
+        # extra bind must not be able to ride along behind it.
+        compose = self.valid_rendered_compose()
+        app = compose["services"]["opencode2"]  # type: ignore[index]
+        app["volumes"].append(  # type: ignore[index]
+            {"type": "bind", "source": "/var/run/docker.sock", "target": "/var/run/docker.sock", "read_only": True}
+        )
+        result = self.validate_rendered_compose(compose)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("must not receive host bind mounts other than", result.stderr)
+
+    def test_rejects_single_file_configs_for_the_agent_config(self) -> None:
+        # A `configs:` entry with a `file:` source renders as a single-file bind
+        # that pins the host inode, so an in-place edit is served stale.
+        compose = self.valid_rendered_compose()
+        app = compose["services"]["opencode2"]  # type: ignore[index]
+        app["configs"] = [{"source": "opencode-config", "target": "/etc/opencode/opencode.jsonc", "mode": 0o444}]
+        result = self.validate_rendered_compose(compose)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("must not use single-file configs", result.stderr)
 
     def test_rejects_missing_sidecar_tun_device(self) -> None:
         compose = self.valid_rendered_compose()
@@ -561,7 +583,7 @@ class RuntimeComposeContractTests(unittest.TestCase):
         app = cases["application_volume"]["services"]["opencode2"]  # type: ignore[index]
         app["volumes"] = []  # type: ignore[index]
         app = cases["config_mount"]["services"]["opencode2"]  # type: ignore[index]
-        app["configs"] = []  # type: ignore[index]
+        app["volumes"] = [mount for mount in app["volumes"] if mount.get("target") != "/etc/opencode"]  # type: ignore[index]
         app = cases["healthcheck"]["services"]["opencode2"]  # type: ignore[index]
         del app["healthcheck"]  # type: ignore[index]
         app = cases["required_password"]["services"]["opencode2"]  # type: ignore[index]
@@ -587,7 +609,11 @@ class RuntimeComposeContractTests(unittest.TestCase):
         self.assertNotIn("tskey-", values["TS_AUTHKEY"].lower())
 
     def test_committed_config_is_the_validated_cliproxy_v2_contract(self) -> None:
-        config = json.loads(CONFIG.read_text(encoding="utf-8"))
+        # The deployed config is .jsonc: comments record why each MCP server is
+        # wired the way it is, so parse it the way the validator does.
+        config = json.loads(
+            re.sub(r"^\s*//.*$", "", CONFIG.read_text(encoding="utf-8"), flags=re.MULTILINE)
+        )
         result = run_command(sys.executable, str(VALIDATOR), str(CONFIG))
         self.assertEqual(config["providers"]["cliproxy"]["settings"]["baseURL"], "https://cliproxy.hangocthanh.io.vn/v1")
         self.assertEqual(result.returncode, 0, result.stderr)

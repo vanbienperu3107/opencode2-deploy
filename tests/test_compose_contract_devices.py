@@ -34,8 +34,8 @@ def rendered_compose() -> dict[str, object]:
                 "volumes": [
                     {"type": "volume", "source": "opencode2_workspace", "target": "/workspace/projects"},
                     {"type": "volume", "source": "opencode2_state", "target": "/root"},
+                    {"type": "bind", "source": "/repo/etc-opencode", "target": "/etc/opencode", "read_only": True},
                 ],
-                "configs": [{"source": "opencode-config", "target": "/etc/opencode/opencode.jsonc", "mode": 0o444}],
                 "cap_drop": ["ALL"],
                 "security_opt": ["no-new-privileges:true"],
                 "healthcheck": {"test": ["CMD-SHELL", "wget -q -O /dev/null --header \"Authorization: Basic $$TOKEN\" http://127.0.0.1:4096/api/info"]},

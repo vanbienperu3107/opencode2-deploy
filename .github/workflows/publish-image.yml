@@ -1,0 +1,100 @@
+name: Publish image
+
+# Publishes a verified image to GHCR so that every deployed build has an
+# immutable, retrievable identity. The digest recorded here is what makes a
+# rollback exact: a tag can be moved, a digest cannot.
+#
+# Publishing does not deploy. Production deployment stays manual and gated.
+
+on:
+  push:
+    tags:
+      - 'image-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Image tag to build and publish (defaults to the Compose pin)
+        required: false
+
+concurrency:
+  group: publish-image
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Resolve tag and base
+        id: meta
+        run: |
+          set -euo pipefail
+          tag="${{ inputs.tag }}"
+          if [ -z "$tag" ]; then
+            tag="$(grep -oE 'image: opencode2-tools:\S+' docker-compose.yml | cut -d: -f3-)"
+          fi
+          base="$(grep -oE 'OPENCODE_IMAGE: *\S+' docker-compose.yml | awk '{print $2}')"
+          test -n "$tag" && test -n "$base"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          echo "base=$base" >>"$GITHUB_OUTPUT"
+          echo "repo=ghcr.io/${GITHUB_REPOSITORY,,}/opencode2-tools" >>"$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The base image lives in another organisation, so a token that cannot
+      # read it must fail here rather than publish something half-built.
+      - name: Build
+        run: scripts/build-image.sh "${{ steps.meta.outputs.tag }}"
+
+      # An image is only publishable once it has proven it needs no network at
+      # startup; that is the property the whole pin exists to guarantee.
+      - name: Verify before publishing
+        run: |
+          tests/mcp-smoke.sh "opencode2-tools:${{ steps.meta.outputs.tag }}"
+          tests/persistence.sh "opencode2-tools:${{ steps.meta.outputs.tag }}"
+
+      - name: Push and record the digest
+        run: |
+          set -euo pipefail
+          local_tag="opencode2-tools:${{ steps.meta.outputs.tag }}"
+          remote="${{ steps.meta.outputs.repo }}:${{ steps.meta.outputs.tag }}"
+          docker tag "$local_tag" "$remote"
+          docker push "$remote"
+
+          digest="$(docker image inspect "$remote" \
+            --format '{{index .RepoDigests 0}}' | cut -d@ -f2)"
+          test -n "$digest"
+
+          {
+            echo "### Published image"
+            echo
+            echo "| field | value |"
+            echo "|---|---|"
+            echo "| tag | \`$remote\` |"
+            echo "| digest | \`$digest\` |"
+            echo "| base | \`${{ steps.meta.outputs.base }}\` |"
+            echo "| commit | \`$GITHUB_SHA\` |"
+            echo
+            echo "Pull this exact build with:"
+            echo
+            echo '```sh'
+            echo "docker pull ${{ steps.meta.outputs.repo }}@$digest"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+          printf '%s@%s\n' "${{ steps.meta.outputs.repo }}" "$digest" >digest.txt
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: image-digest
+          path: digest.txt

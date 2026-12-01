@@ -26,6 +26,11 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # Gating on a protected environment is what keeps production upgrades
+    # attended. auto-update.yml reaches this workflow from a schedule, so
+    # without the gate a new upstream release would deploy itself; with it,
+    # the run pauses until a required reviewer approves.
+    environment: production
     steps:
       - name: Validate requested commit
         env:
@@ -122,6 +127,24 @@ jobs:
           TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
           OBSCURA_MCP_TOKEN: ${{ secrets.OBSCURA_MCP_TOKEN }}
           HINDSIGHT_API_KEY: ${{ secrets.HINDSIGHT_API_KEY }}
+
+      # A healthy container and a 401 on /api/info do not prove the agent works:
+      # during the dependency outage both were green while two MCP servers could
+      # not start at all. This asks OpenCode which servers actually connected.
+      - name: Verify MCP servers connected
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST_VPN4 }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ secrets.SSH_PORT || '22' }}
+          script_stop: true
+          command_timeout: 5m
+          script: |
+            set -euo pipefail
+            if [ "$(id -u)" -ne 0 ]; then SUDO="sudo -E"; else SUDO=""; fi
+            cd /opt/opencode2
+            $SUDO bash tests/mcp-live-check.sh
 
       - name: Verify public endpoint requires authentication
         env:

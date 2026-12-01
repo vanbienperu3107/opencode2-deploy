@@ -53,7 +53,9 @@ class VersionHelperTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         after = (self.tmp / "docker-compose.yml").read_text(encoding="utf-8")
         self.assertIn("OPENCODE_IMAGE: ghcr.io/anomalyco/opencode:2.2.6\n", after)
-        self.assertIn("image: opencode2-tools:2.2.6\n", after)
+        # The image-recipe revision survives an upstream version bump,
+        # because it describes the build, not the OpenCode release.
+        self.assertRegex(after, r"image: opencode2-tools:2\.2\.6(-[0-9A-Za-z.]+)?\n")
         self.assertIn("tailscale/tailscale:v1.104.4", after)
         self.assertEqual(len(before.splitlines()), len(after.splitlines()))
 
