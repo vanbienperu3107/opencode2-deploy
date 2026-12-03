@@ -8,7 +8,7 @@
 set -euo pipefail
 
 CONTAINER="${CONTAINER:-opencode2-deploy-opencode2-1}"
-EXPECTED="${EXPECTED:-7}"
+EXPECTED="${EXPECTED:-5}"
 
 in_container() { docker exec -e A="$AUTH" "$CONTAINER" sh -c "$1"; }
 

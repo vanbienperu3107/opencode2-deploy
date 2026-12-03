@@ -1,8 +1,8 @@
-# Knowledge & Skills qua OpenViking (MCP `openviking`)
+# Knowledge & Skills qua OpenViking (gateway MCP `aiops`, tool `aiops_openviking__*`)
 
 Phân vai rõ ràng:
 
-- **Hindsight** là nguồn **Memory** duy nhất (bank `opencode2`). Dùng `hindsight.recall` / `hindsight.retain`.
+- **Hindsight** là nguồn **Memory** duy nhất (bank `opencode2`). Dùng `aiops_hindsight__recall` / `aiops_hindsight__retain`.
 - **OpenViking** là nguồn **Knowledge và Skills**. Không dùng OpenViking để lưu memory hội thoại,
   tránh trùng lặp với Hindsight.
 
@@ -10,10 +10,10 @@ Quy tắc:
 
 1. Khi câu hỏi liên quan tài liệu, quy trình, hướng dẫn hoặc kỹ năng (skill), tra cứu OpenViking
    trước khi kết luận.
-2. Dùng `openviking.find` để tìm theo ngữ nghĩa. Nên truyền `target_uri` hoặc `context_type`
+2. Dùng `aiops_openviking__find` để tìm theo ngữ nghĩa. Nên truyền `target_uri` hoặc `context_type`
    để thu hẹp phạm vi, vì truy vấn toàn cục thường chỉ trả về tài liệu khung (`.overview.md`).
-3. Dùng `openviking.read` để đọc nội dung, `openviking.grep` cho tìm từ khóa chính xác,
-   `openviking.list` / `openviking.tree` để xem cấu trúc.
+3. Dùng `aiops_openviking__read` để đọc nội dung, `aiops_openviking__grep` cho tìm từ khóa chính xác,
+   `aiops_openviking__list` / `aiops_openviking__tree` để xem cấu trúc.
 4. **Luôn dẫn nguồn** bằng URI `viking://...` khi trả lời dựa trên Knowledge.
 5. Giới hạn ngữ cảnh: chỉ đọc tối đa 2–3 tài liệu cho một câu hỏi, ưu tiên `find` rồi `read`
    đúng tài liệu cần, không đọc toàn bộ thư mục. Mục tiêu: dưới ~4000 ký tự Knowledge mỗi câu trả lời.
