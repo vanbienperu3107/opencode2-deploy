@@ -65,16 +65,6 @@
       "effect": "deny"
     },
     {
-      "action": "openviking_add_resource",
-      "resource": "*",
-      "effect": "deny"
-    },
-    {
-      "action": "openviking_add_skill",
-      "resource": "*",
-      "effect": "deny"
-    },
-    {
       "action": "openviking_cancel_watch",
       "resource": "*",
       "effect": "deny"
