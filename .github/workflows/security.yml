@@ -1,0 +1,94 @@
+name: Security
+
+# Scans the image and the repository for vulnerabilities and for credentials
+# that must never reach an image layer or the git history.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    # Weekly, so a newly disclosed CVE in a pinned dependency surfaces even
+    # when nobody is touching the repository.
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Scan history for committed credentials
+        uses: gitleaks/gitleaks-action@44c470ffc35caa8b1eb3e8012ca53c2f9bea4eb5 # v2.3.6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build context must exclude credentials
+        run: |
+          # The image is built from this context, so anything secret-shaped that
+          # is not ignored could be baked into a layer.
+          test -f .dockerignore
+          for pattern in '.env' 'current' '*.key' '*.pem'; do
+            grep -qxF "$pattern" .dockerignore \
+              || { echo ".dockerignore does not exclude $pattern"; exit 1; }
+          done
+
+  filesystem:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Scan dependencies and IaC
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          scan-type: fs
+          scanners: vuln,secret,misconfig
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+          ignore-unfixed: true
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Resolve pinned tag from Compose
+        id: tag
+        run: |
+          echo "tag=$(grep -oE 'image: opencode2-tools:\S+' docker-compose.yml | cut -d: -f3-)" >>"$GITHUB_OUTPUT"
+          echo "base=$(grep -oE 'OPENCODE_IMAGE: *\S+' docker-compose.yml | awk '{print $2}')" >>"$GITHUB_OUTPUT"
+
+      - name: Check base image is reachable
+        id: base
+        continue-on-error: true
+        run: docker manifest inspect "${{ steps.tag.outputs.base }}" >/dev/null
+
+      - name: Build
+        if: steps.base.outcome == 'success'
+        run: scripts/build-image.sh "${{ steps.tag.outputs.tag }}"
+
+      - name: Scan image
+        if: steps.base.outcome == 'success'
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        with:
+          image-ref: opencode2-tools:${{ steps.tag.outputs.tag }}
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+          ignore-unfixed: true
+
+      - name: Image must carry no baked-in credentials
+        if: steps.base.outcome == 'success'
+        run: |
+          # Secrets belong in the runtime environment, never in a layer that
+          # anyone who can pull the image could read.
+          hits="$(docker history --no-trunc --format '{{.CreatedBy}}' \
+            "opencode2-tools:${{ steps.tag.outputs.tag }}" \
+            | grep -ciE 'password|api[_-]?key|secret|token|PRIVATE KEY' || true)"
+          test "$hits" -eq 0 || { echo "$hits layer commands look credential-bearing"; exit 1; }

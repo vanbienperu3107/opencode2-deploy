@@ -20,7 +20,11 @@ IMAGE = "ghcr.io/anomalyco/opencode"
 # The upstream release is pinned once, as the build argument that the
 # Dockerfile derives the deployed image from.
 PIN = re.compile(r"^(\s*OPENCODE_IMAGE:\s*)" + re.escape(IMAGE) + r":(\d+\.\d+\.\d+)\s*$", re.MULTILINE)
-TAG_PIN = re.compile(r"^(\s*image:\s*opencode2-tools:)(\d+\.\d+\.\d+)\s*$", re.MULTILINE)
+# The deployed tag is the upstream version plus an optional image-recipe
+# revision (for example 2.4.3-p1.1). The revision describes how this
+# repository builds the image, not which OpenCode it wraps, so a version
+# bump rewrites the version and carries the revision across unchanged.
+TAG_PIN = re.compile(r"^(\s*image:\s*opencode2-tools:)(\d+\.\d+\.\d+)(-[0-9A-Za-z.]+)?\s*$", re.MULTILINE)
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 
@@ -64,7 +68,7 @@ def set_version(version: str) -> None:
     if len(TAG_PIN.findall(text)) != 1:
         fail("docker-compose.yml must carry exactly one derived image tag")
     text = PIN.sub(lambda m: f"{m.group(1)}{IMAGE}:{version}", text)
-    text = TAG_PIN.sub(lambda m: f"{m.group(1)}{version}", text)
+    text = TAG_PIN.sub(lambda m: f"{m.group(1)}{version}{m.group(3) or ''}", text)
     COMPOSE.write_text(text, encoding="utf-8")
 
 

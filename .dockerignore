@@ -1,0 +1,18 @@
+# The build context only needs the Dockerfile and the MCP dependency manifests.
+# Everything else is excluded so that credentials, local state and CI files can
+# never reach an image layer, and so a context change does not bust the cache.
+.git
+.github
+.env
+.env.*
+!.env.example
+current
+backups
+tests
+scripts
+etc-opencode
+*.crt
+*.key
+*.pem
+README.md
+docker-compose.yml
