@@ -33,86 +33,31 @@
       "action": "*",
       "resource": "*",
       "effect": "allow"
-    },
-    {
-      "action": "openviking_set_acl",
-      "resource": "*",
-      "effect": "deny"
-    },
-    {
-      "action": "openviking_privacy_upsert",
-      "resource": "*",
-      "effect": "deny"
-    },
-    {
-      "action": "openviking_remember",
-      "resource": "*",
-      "effect": "deny"
-    },
-    {
-      "action": "openviking_forget",
-      "resource": "*",
-      "effect": "deny"
-    },
-    {
-      "action": "openviking_write",
-      "resource": "*",
-      "effect": "deny"
-    },
-    {
-      "action": "openviking_edit",
-      "resource": "*",
-      "effect": "deny"
-    },
-    {
-      "action": "openviking_cancel_watch",
-      "resource": "*",
-      "effect": "deny"
-    },
-    {
-      "action": "openviking_invoke_mcp_tool",
-      "resource": "*",
-      "effect": "deny"
     }
   ],
   "mcp": {
     "servers": {
-      "hindsight": {
+      // 2026-12-03: hindsight, openviking (and the user-level devops-agent)
+      // are no longer connected directly. Every tool server now comes through
+      // the shared MCPJungle gateway, the same endpoint Claude Code and Codex
+      // use. The gateway client "opencode" has the same allow_list as
+      // "claude-code" (harness, hindsight, bridge, openviking, oracle, mysql,
+      // vocs-mysql, vocs-mysql-prod). Its token lives in the state volume,
+      // copied from CT104 /etc/mcpjungle/clients/opencode.token.
+      "aiops": {
         "type": "remote",
-        "url": "https://172.31.250.36:8888/mcp",
+        "url": "https://aiops.hangocthanh.io.vn/mcp",
         "oauth": false,
-        // X-Bank-Id removed 2026-12-02 (Phase 5 item 1): it was an implicit
-        // fallback that routed every unrouted recall/retain to the opencode2
-        // archive. Routing is now explicit via the bank_id argument; see
-        // ~/.config/opencode/AGENTS.md. Recall without bank_id now returns 0
-        // hits (fails closed) instead of silently reading the archive.
-        "headers": {
-          "Authorization": "Bearer {env:HINDSIGHT_API_KEY}"
-        },
-        // Phase 5 item 5: bound each MCP tool call. Measured P95 2248-6129 ms;
-        // 9000 ms produced 1 timeout, 15000 ms produced none.
-        "timeout": {
-          "startup": 20000,
-          "catalog": 20000,
-          "execution": 15000
-        }
-      },
-      "openviking": {
-        "type": "remote",
-        "url": "http://172.31.250.37:19331/mcp",
-        "oauth": false,
-        "protocol": "legacy",
         "codemode": false,
-        // Phase 5: OpenCode now authenticates to the read-only proxy with a
-        // proxy-issued token and no longer holds any upstream OpenViking key.
-        // The proxy injects the upstream credential itself.
         "headers": {
-          "X-Proxy-Token": "{file:/root/.config/opencode/secrets/openviking-proxy.token}"
+          "Authorization": "Bearer {file:/root/.config/opencode/secrets/aiops.token}"
         },
+        // hindsight recall through hindsight-proxy fans out over every bank, so
+        // execution gets the 60000 ms the direct OpenViking server used to have.
         "timeout": {
           "startup": 20000,
           "catalog": 20000,
-          "execution": 15000
+          "execution": 60000
         }
       }
     }

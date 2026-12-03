@@ -1,6 +1,7 @@
 # Hướng dẫn bộ nhớ Hindsight (định tuyến theo dự án)
 
-Bạn có công cụ bộ nhớ Hindsight (MCP `hindsight`). Quy tắc:
+Bạn có công cụ bộ nhớ Hindsight qua gateway MCP chung `aiops` (tool `aiops_hindsight__recall`,
+`aiops_hindsight__retain`, ...). Quy tắc:
 
 ## 1. Chọn bank theo dự án (BẮT BUỘC)
 
