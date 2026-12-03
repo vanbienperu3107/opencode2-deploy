@@ -26,11 +26,9 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # Gating on a protected environment is what keeps production upgrades
-    # attended. auto-update.yml reaches this workflow from a schedule, so
-    # without the gate a new upstream release would deploy itself; with it,
-    # the run pauses until a required reviewer approves.
-    environment: production
+    # No approval gate by operator decision (2026-12-03): auto-update deploys
+    # unattended, and the "Verify MCP servers connected" step below fails the
+    # deploy (triggering auto-update's rollback) when an MCP server is missing.
     steps:
       - name: Validate requested commit
         env:
