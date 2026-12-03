@@ -1,0 +1,6 @@
+# DS-0002 (last USER is root): intentional. The official OpenCode image has no
+# USER directive and keeps its state in /root, which this deployment mounts as
+# the opencode2_state volume (see README "Official image verification").
+# Containment comes from Compose instead: cap_drop ALL, no-new-privileges, no
+# host network, no Docker socket and no host-path mounts.
+DS-0002

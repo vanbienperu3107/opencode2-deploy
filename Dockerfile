@@ -6,6 +6,10 @@ FROM ${OPENCODE_IMAGE}
 
 USER root
 
+# Take the Alpine security fixes the upstream base has not rebuilt with yet
+# (busybox, openssl, ...); the security workflow fails on fixed HIGH CVEs.
+RUN apk upgrade --no-cache
+
 # Alpine 3.24 ships exactly the Node.js LTS and npm that the npx-based MCP
 # servers were previously given by hand, so apk is the right installer here:
 # it needs no extra toolchain, comes from the same mirror as the rest of the
