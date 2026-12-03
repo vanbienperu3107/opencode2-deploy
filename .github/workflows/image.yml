@@ -119,7 +119,8 @@ jobs:
               if not re.search(rf"ARG {var}=\d", dockerfile):
                   errors.append(f"Dockerfile: {var} is not pinned to a concrete version")
           for pkg_name in ("nodejs", "npm"):
-              if f'"{pkg_name}=${{' not in dockerfile:
+              # Built without a literal dollar-brace-brace: Actions would parse it as an expression.
+              if '"' + pkg_name + "=$" + "{" not in dockerfile:
                   errors.append(f"Dockerfile: apk package {pkg_name} is not installed with an '=' pin")
 
           if errors:
