@@ -27,12 +27,12 @@ image, at pinned versions.
 | Dependency | Pin | Declared in |
 |---|---|---|
 | Upstream OpenCode | `ghcr.io/anomalyco/opencode:<version>` | `docker-compose.yml` build arg `OPENCODE_IMAGE` |
-| Node.js | `nodejs=24.22.3-r0` | `Dockerfile` ARG `NODEJS_VERSION` |
-| npm | `npm=11.12.1-r0` | `Dockerfile` ARG `NPM_VERSION` |
+| Node.js | `nodejs=26.13.1-r1` | `Dockerfile` ARG `NODEJS_VERSION` |
+| npm | `npm=12.2.3-r0` | `Dockerfile` ARG `NPM_VERSION` |
 | `mcp-remote` (exa) | `0.17.2` | `mcp-deps/package-lock.json` |
 | `@modelcontextprotocol/server-sequential-thinking` | `2.2.0` | `mcp-deps/package-lock.json` |
 
-Alpine 3.24 ships exactly these Node.js and npm versions, so `apk add` with `=`
+Alpine 3.25 ships exactly these Node.js and npm versions, so `apk add` with `=`
 pins is sufficient and no NodeSource repository or nvm is involved. The `=` pins
 mean a rebuild either reproduces the same image or fails loudly.
 
