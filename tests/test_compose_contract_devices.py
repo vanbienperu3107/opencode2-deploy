@@ -19,7 +19,7 @@ def rendered_compose() -> dict[str, object]:
     return {
         "services": {
             "ts-opencode2": {
-                "image": "tailscale/tailscale:v1.104.4",
+                "image": "tailscale/tailscale:v1.106.6",
                 "environment": {"TS_AUTHKEY": "ci-placeholder-ts-authkey"},
                 "devices": [{"path": "/dev/net/tun", "cgroup_permissions": "rwm"}],
                 "cap_add": ["NET_ADMIN"],

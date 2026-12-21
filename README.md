@@ -11,7 +11,7 @@ service. It contains no runtime secrets.
 - Operator-approved infrastructure changes before any runtime deployment.
 
 The runtime pins an exact `ghcr.io/anomalyco/opencode:<x.y.z>` version and the
-Tailnet sidecar uses exactly `tailscale/tailscale:v1.104.4`; never replace either
+Tailnet sidecar uses exactly `tailscale/tailscale:v1.106.6`; never replace either
 pin with `latest`.
 
 The `Auto-update OpenCode (vpn4)` workflow runs every six hours (and on manual
