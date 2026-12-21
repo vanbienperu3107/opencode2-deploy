@@ -16,7 +16,7 @@ RUN apk upgrade --no-cache
 # image, and `apk policy` offers a single candidate version to pin against.
 # Versions are pinned with `=` so a rebuild either reproduces this image or
 # fails loudly instead of drifting to a new major release.
-ARG NODEJS_VERSION=26.13.1-r1
+ARG NODEJS_VERSION=26.15.1-r0
 ARG NPM_VERSION=12.2.3-r0
 
 RUN apk add --no-cache \
