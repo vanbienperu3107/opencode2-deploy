@@ -26,6 +26,7 @@ jobs:
       version: ${{ steps.bump.outputs.version }}
       previous: ${{ steps.bump.outputs.previous }}
       candidate_sha: ${{ steps.push.outputs.candidate_sha }}
+      candidate_branch: ${{ steps.push.outputs.candidate_branch }}
       main_sha: ${{ steps.bump.outputs.main_sha }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -77,7 +78,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -q -am "chore: update OpenCode $PREVIOUS -> $VERSION"
-          git push -q origin "HEAD:refs/heads/auto/opencode-$VERSION"
+          # A failed attempt keeps its branch for investigation, so each run needs
+          # its own name; a shared one rejects every retry as non-fast-forward.
+          branch="auto/opencode-$VERSION-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git push -q origin "HEAD:refs/heads/$branch"
+          echo "candidate_branch=$branch" >> "$GITHUB_OUTPUT"
           echo "candidate_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   deploy:
@@ -100,13 +105,13 @@ jobs:
       - name: Fast-forward main to the deployed version
         env:
           CANDIDATE: ${{ needs.check.outputs.candidate_sha }}
-          VERSION: ${{ needs.check.outputs.version }}
+          BRANCH: ${{ needs.check.outputs.candidate_branch }}
         run: |
           set -euo pipefail
-          git fetch -q origin "auto/opencode-$VERSION" main
-          test "$(git rev-parse "origin/auto/opencode-$VERSION")" = "$CANDIDATE"
+          git fetch -q origin "$BRANCH" main
+          test "$(git rev-parse "origin/$BRANCH")" = "$CANDIDATE"
           git push origin "$CANDIDATE:refs/heads/main"
-          git push origin --delete "auto/opencode-$VERSION"
+          git push origin --delete "$BRANCH"
 
   rollback:
     needs: [check, deploy]
@@ -128,9 +133,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.check.outputs.version }}
           PREVIOUS: ${{ needs.check.outputs.previous }}
+          BRANCH: ${{ needs.check.outputs.candidate_branch }}
           ROLLBACK: ${{ needs.rollback.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh issue create --repo "$GITHUB_REPOSITORY" \
             --title "Auto-update to OpenCode $VERSION failed" \
-            --body "Deploy of $VERSION failed; rollback to $PREVIOUS: $ROLLBACK. Run: $RUN_URL. Main was not moved. The candidate branch auto/opencode-$VERSION is kept for investigation."
+            --body "Deploy of $VERSION failed; rollback to $PREVIOUS: $ROLLBACK. Run: $RUN_URL. Main was not moved. The candidate branch $BRANCH is kept for investigation."

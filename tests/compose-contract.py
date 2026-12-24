@@ -147,6 +147,12 @@ def validate(compose: dict[str, object]) -> None:
     healthcheck_test = healthcheck.get("test") if isinstance(healthcheck, dict) else None
     if not isinstance(healthcheck_test, list) or not all(isinstance(part, str) for part in healthcheck_test) or "/api/info" not in " ".join(healthcheck_test) or "@127.0.0.1" in " ".join(healthcheck_test) or "Authorization: Basic" not in " ".join(healthcheck_test):
         fail("application healthcheck is missing")
+    if "eth0: /proc/net/dev" not in " ".join(healthcheck_test):
+        fail("application healthcheck must detect an orphaned network namespace")
+    depends_on = app.get("depends_on")
+    dependency = depends_on.get("ts-opencode2") if isinstance(depends_on, dict) else None
+    if not isinstance(dependency, dict) or dependency.get("restart") is not True:
+        fail("application must restart together with the sidecar")
 
     if app.get("secrets") or compose.get("secrets"):
         fail("application must not mount unsupported SSH secrets")

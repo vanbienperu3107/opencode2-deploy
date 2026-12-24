@@ -1,0 +1,8 @@
+[Unit]
+Description=Re-attach opencode2 to its Tailscale sidecar network namespace
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/opencode2-netns-guard
+TimeoutStartSec=2min

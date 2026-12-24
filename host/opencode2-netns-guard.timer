@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the opencode2 network namespace every 30 seconds
+
+[Timer]
+OnCalendar=*:*:0/30
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
