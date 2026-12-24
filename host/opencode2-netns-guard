@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Re-attach opencode2 to its Tailscale sidecar when the sidecar restarted alone.
+#
+# opencode2 uses `network_mode: service:ts-opencode2`. Restarting the sidecar
+# creates a new network namespace, but a running opencode2 stays in the old,
+# dead one: loopback answers, the edge gets "connection refused" (502 for eight
+# days in December 2026). Compose `depends_on.restart` only covers restarts made
+# through Compose, not `docker restart`, a crash, or a Docker daemon restart.
+#
+# Exit 0: nothing to do or repaired. Exit 1: needs an operator (unit fails).
+set -euo pipefail
+
+APP="${APP:-opencode2-deploy-opencode2-1}"
+CONFIRM_DELAY="${CONFIRM_DELAY:-10}"
+COOLDOWN="${COOLDOWN:-300}"
+RUN_DIR="${RUN_DIR:-/run/opencode2-netns-guard}"
+
+mkdir -p "$RUN_DIR"
+exec 9>"$RUN_DIR/lock"
+flock -n 9 || exit 0
+
+log() { printf '%s\n' "$*"; }
+field() { docker inspect -f "$2" "$1" 2>/dev/null; }
+netns() { readlink "/proc/$(field "$1" '{{.State.Pid}}')/ns/net"; }
+
+# Prints: ok | drift | failed-start | idle | orphan
+probe() {
+  local mode sidecar app_state side_state
+  mode=$(field "$APP" '{{.HostConfig.NetworkMode}}') || { echo idle; return; }
+  case "$mode" in container:*) sidecar=${mode#container:} ;; *) echo idle; return ;; esac
+  # The sidecar was recreated under a new ID: a plain restart cannot join it.
+  side_state=$(field "$sidecar" '{{.State.Status}}') || { echo orphan; return; }
+  [ "$side_state" = running ] || { echo idle; return; }
+  app_state=$(field "$APP" '{{.State.Status}}') || { echo idle; return; }
+  if [ "$app_state" != running ]; then
+    # A start error (sidecar not up yet at daemon boot) is repaired; a container
+    # somebody stopped on purpose has no error and is left alone.
+    if [ "$app_state" = exited ] && [ -n "$(field "$APP" '{{.State.Error}}')" ]; then echo failed-start; else echo idle; fi
+    return
+  fi
+  local a b
+  a=$(netns "$APP") && b=$(netns "$sidecar") || { echo idle; return; }
+  if [ "$a" = "$b" ]; then echo ok; else echo drift; fi
+}
+
+first=$(probe)
+case "$first" in ok|idle) exit 0 ;; esac
+
+# Confirm, so a deploy that is replacing both containers is not disturbed.
+sleep "$CONFIRM_DELAY"
+state=$(probe)
+[ "$state" = "$first" ] || exit 0
+
+if [ "$state" = orphan ]; then
+  log "ERROR: $APP points at a removed sidecar; redeploy the stack (docs/DEPLOY.md)"
+  exit 1
+fi
+
+now=$(date +%s)
+last=$(cat "$RUN_DIR/last" 2>/dev/null || echo 0)
+if [ $((now - last)) -lt "$COOLDOWN" ]; then
+  log "ERROR: $APP is $state again within ${COOLDOWN}s of a repair; not looping"
+  exit 1
+fi
+echo "$now" >"$RUN_DIR/last"
+
+log "REPAIR: $APP is $state; restarting it into the sidecar namespace"
+docker restart -t 20 "$APP" >/dev/null
+sleep 2
+result=$(probe)
+[ "$result" = ok ] || { log "ERROR: $APP is still $result after restart"; exit 1; }
+log "OK: $APP shares the sidecar namespace again"

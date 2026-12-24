@@ -489,6 +489,7 @@ class RuntimeComposeContractTests(unittest.TestCase):
                     "build": {"context": "/repo", "dockerfile": "Dockerfile", "args": {"OPENCODE_IMAGE": "ghcr.io/anomalyco/opencode:2.0.32"}},
                     "command": ["serve", "--hostname", "0.0.0.0", "--port", "4096"],
                     "network_mode": "service:ts-opencode2",
+                    "depends_on": {"ts-opencode2": {"condition": "service_started", "restart": True, "required": True}},
                     "environment": {"OPENCODE_SERVER_PASSWORD": "ci-placeholder-server-password", "OPENCODE_CONFIG": "/etc/opencode/opencode.jsonc", "OPENCODE_CONFIG_CONTENT": '{"model":"cliproxy/claude-opus-5"}'},
                     "volumes": [
                         {"type": "volume", "source": "opencode2_workspace", "target": "/workspace/projects"},
@@ -497,7 +498,7 @@ class RuntimeComposeContractTests(unittest.TestCase):
                     ],
                     "cap_drop": ["ALL"],
                     "security_opt": ["no-new-privileges:true"],
-                    "healthcheck": {"test": ["CMD-SHELL", "wget -q -O /dev/null --header \"Authorization: Basic $$TOKEN\" http://127.0.0.1:4096/api/info"]},
+                    "healthcheck": {"test": ["CMD-SHELL", "grep -q eth0: /proc/net/dev && wget -q -O /dev/null --header \"Authorization: Basic $$TOKEN\" http://127.0.0.1:4096/api/info"]},
                 },
             },
         }
@@ -554,6 +555,21 @@ class RuntimeComposeContractTests(unittest.TestCase):
         result = self.validate_rendered_compose(compose)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("must not use single-file configs", result.stderr)
+
+    def test_rejects_app_that_can_outlive_the_sidecar_namespace(self) -> None:
+        # Regression: the sidecar restarted alone, and the app stayed healthy on
+        # loopback while the edge returned 502 for eight days.
+        blind = self.valid_rendered_compose()
+        blind["services"]["opencode2"]["healthcheck"]["test"][1] = "wget --header \"Authorization: Basic x\" http://127.0.0.1:4096/api/info"  # type: ignore[index]
+        result = self.validate_rendered_compose(blind)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("orphaned network namespace", result.stderr)
+
+        unlinked = self.valid_rendered_compose()
+        unlinked["services"]["opencode2"]["depends_on"]["ts-opencode2"]["restart"] = False  # type: ignore[index]
+        result = self.validate_rendered_compose(unlinked)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("restart together with the sidecar", result.stderr)
 
     def test_rejects_missing_sidecar_tun_device(self) -> None:
         compose = self.valid_rendered_compose()

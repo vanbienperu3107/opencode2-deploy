@@ -30,6 +30,7 @@ def rendered_compose() -> dict[str, object]:
                 "image": "opencode2-tools:2.0.32",
                 "build": {"context": "/repo", "dockerfile": "Dockerfile", "args": {"OPENCODE_IMAGE": "ghcr.io/anomalyco/opencode:2.0.32"}},
                 "network_mode": "service:ts-opencode2",
+                "depends_on": {"ts-opencode2": {"condition": "service_started", "restart": True, "required": True}},
                 "environment": {"OPENCODE_SERVER_PASSWORD": "ci-placeholder-server-password", "OPENCODE_CONFIG": "/etc/opencode/opencode.jsonc", "OPENCODE_CONFIG_CONTENT": '{"model":"cliproxy/claude-opus-5"}'},
                 "volumes": [
                     {"type": "volume", "source": "opencode2_workspace", "target": "/workspace/projects"},
@@ -38,7 +39,7 @@ def rendered_compose() -> dict[str, object]:
                 ],
                 "cap_drop": ["ALL"],
                 "security_opt": ["no-new-privileges:true"],
-                "healthcheck": {"test": ["CMD-SHELL", "wget -q -O /dev/null --header \"Authorization: Basic $$TOKEN\" http://127.0.0.1:4096/api/info"]},
+                "healthcheck": {"test": ["CMD-SHELL", "grep -q eth0: /proc/net/dev && wget -q -O /dev/null --header \"Authorization: Basic $$TOKEN\" http://127.0.0.1:4096/api/info"]},
             },
         },
     }

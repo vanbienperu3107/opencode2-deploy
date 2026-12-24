@@ -100,6 +100,23 @@ and reserve `--force-recreate` for an image change.
 Secrets are never stored in this directory. The configuration references them
 as `{env:NAME}` or `{file:/path}`, resolved at runtime.
 
+## Network namespace guard
+
+`opencode2` shares the network namespace of `ts-opencode2`. If only the sidecar
+restarts, the app is left in a dead namespace: it answers on loopback while the
+edge returns 502. Compose restarts both together, and the systemd timer
+`opencode2-netns-guard` on vpn4 repairs every other case (`docker restart`,
+crash, Docker daemon restart) within about a minute. It is installed on the host:
+
+```sh
+install -m 755 host/opencode2-netns-guard /usr/local/sbin/
+install -m 644 host/opencode2-netns-guard.{service,timer} /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now opencode2-netns-guard.timer
+```
+
+Repairs are logged in `journalctl -u opencode2-netns-guard`. Remove it with
+`systemctl disable --now opencode2-netns-guard.timer`.
+
 ## Notes
 
 - Recreating this container terminates the `devops-agent` MCP connection that is

@@ -35,8 +35,13 @@ services:
     command: ["serve", "--hostname", "0.0.0.0", "--port", "4096"]
     restart: unless-stopped
     init: true
+    # The app lives in the sidecar's network namespace, which is replaced each
+    # time the sidecar restarts; restart the app with it. This covers Compose
+    # operations only: host/opencode2-netns-guard covers everything else.
     depends_on:
-      - ts-opencode2
+      ts-opencode2:
+        condition: service_started
+        restart: true
     network_mode: service:ts-opencode2
     working_dir: /workspace/projects
     environment:
@@ -63,9 +68,11 @@ services:
     security_opt:
       - no-new-privileges:true
     healthcheck:
+      # Loopback still answers in an orphaned network namespace, so require the
+      # sidecar's eth0 as well; without it the edge can only return 502.
       # BusyBox wget does not send URL-embedded credentials, so build the Basic
       # header from the container environment at check time.
-      test: ["CMD-SHELL", "wget -q -O /dev/null --header \"Authorization: Basic $$(printf '%s:%s' \"$$OPENCODE_SERVER_USERNAME\" \"$$OPENCODE_SERVER_PASSWORD\" | base64 | tr -d '\\n')\" http://127.0.0.1:4096/api/info"]
+      test: ["CMD-SHELL", "grep -q eth0: /proc/net/dev && wget -q -O /dev/null --header \"Authorization: Basic $$(printf '%s:%s' \"$$OPENCODE_SERVER_USERNAME\" \"$$OPENCODE_SERVER_PASSWORD\" | base64 | tr -d '\\n')\" http://127.0.0.1:4096/api/info"]
       interval: 30s
       timeout: 5s
       retries: 5
