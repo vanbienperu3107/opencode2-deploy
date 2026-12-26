@@ -477,7 +477,7 @@ class RuntimeComposeContractTests(unittest.TestCase):
         return {
             "services": {
                 "ts-opencode2": {
-                    "image": "tailscale/tailscale:v1.104.4",
+                    "image": "tailscale/tailscale:v1.106.6",
                     "environment": {"TS_AUTHKEY": "ci-placeholder-ts-authkey", "TS_STATE_DIR": "/var/lib/tailscale", "TS_USERSPACE": "false"},
                     "devices": [{"source": "/dev/net/tun", "target": "/dev/net/tun", "permissions": "rwm"}],
                     "cap_add": ["NET_ADMIN"],

@@ -60,7 +60,7 @@ def validate(compose: dict[str, object]) -> None:
     sidecar = required_service(services, "ts-opencode2")
     app = required_service(services, "opencode2")
 
-    if sidecar.get("image") != "tailscale/tailscale:v1.104.4":
+    if sidecar.get("image") != "tailscale/tailscale:v1.106.6":
         fail("sidecar image must be pinned")
     # The application runs an image built from this repository so the agent
     # keeps its CLI tooling. Both the derived tag and the upstream base it is
